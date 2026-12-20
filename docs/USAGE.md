@@ -271,6 +271,44 @@ The checklist shows the same conditions and `Message__c` texts to every user who
 
 `FieldTransitionMetadataService.validateConfiguration()` checks every active rule and condition and returns one readable problem per mistake: an object or field that doesn't exist, a `From_Value__c` or `To_Value__c` that isn't an active picklist value, an unknown condition type, a missing or invalid `Parent_Filter_Criteria__c`, a child object or relationship field that doesn't exist or doesn't point to the rule's object, child criteria that aren't valid SOQL, a `Child Record Exists` condition on a rule that applies on insert (a new record has no children, so it would block every insert), and criteria or child fields the condition's type ignores. A condition with an unknown type counts as not met, like any condition that can't be evaluated. The test `activeConfigurationInThisOrgIsValid` runs it on every deploy, so a typo fails the deploy instead of blocking users.
 
+## Who can create and change rules
+
+Rules and conditions are custom metadata records, so only admins can change them:
+
+- **In Setup** (Custom Metadata Types → Manage Records): users with the **Customize Application** permission, which in practice means System Administrators.
+- **By deploy** (Salesforce CLI, VS Code, change sets): users with **Modify Metadata Through Metadata API Functions** or **Modify All Data**, plus **API Enabled**.
+
+Everyone else can't create or edit them, and the **Field Transition Checklist** permission set doesn't change that: it doesn't even let users read them. A change takes effect on the next save, with no deploy of code. A deploy to production runs `activeConfigurationInThisOrgIsValid`, so a rule with a mistake fails the deploy; a change made in Setup takes effect straight away, so run [the configuration check](#checking-your-configuration) after editing rules there.
+
+## Known limitations
+
+- **No bypass.** Every save that changes a governed field is checked, from any source: the UI, the API, Data Loader, flows and Apex. To load data that shouldn't be checked, turn the rules off (`Is_Active__c`) for the load, or add your own bypass in the trigger before it calls the validator.
+- **No rule for clearing a field.** `To_Value__c` is required, so a rule can't govern a field being emptied.
+- **Only changes are checked.** A rule applies when the field changes to its `To_Value__c`. Once a record is there, editing it is never blocked, even if a condition stops being true.
+- **One comparison per condition, and no OR.** Every active condition on a rule must pass. For either/or requirements, use two rules (see [What this is for](#what-this-is-for)).
+- **Child criteria run without sharing.** A condition sees every child record, whoever saves, so the save and the checklist always agree. The checklist shows only pass/fail and each condition's `Message__c`, never the child records.
+- **Fiscal-year date literals aren't supported**, and amounts aren't converted between currencies. See [Date](#date) and [Number, Currency, Percent](#number-currency-percent).
+
+## Troubleshooting
+
+**A rule doesn't block anything.**
+- Check that the rule and its conditions are active (`Is_Active__c`), and that the rule has at least one active condition: a rule without any always allows the change.
+- Check that a trigger on that object calls `FieldTransitionValidator` in `before update`, and in `before insert` for a record created directly at the value.
+- Check that `To_Value__c` and `From_Value__c` hold the picklist value's API name, not its label, if the two differ.
+- Run the configuration check from the Developer Console (Debug → Open Execute Anonymous Window): `System.debug(FieldTransitionMetadataService.validateConfiguration());`. It lists every mistake it finds, such as a misspelled field.
+
+**The checklist shows an error instead of the requirements.** The user doesn't have the **Field Transition Checklist** permission set. Assign it, or hide the component from users without it with the visibility filter (see [Adding the checklist LWC to a record page](#adding-the-checklist-lwc-to-a-record-page)).
+
+**The checklist doesn't appear on the page.** Check that the user has the permission set, since the visibility filter hides the component without it, and that the record page with the component is the one assigned to the user's app, profile and record type.
+
+**The checklist leaves out a rule.** It shows only the changes possible from the record's current value, so a rule with a different `From_Value__c` doesn't appear. It also leaves out rules on a field the user can't read.
+
+**A condition is shown with a dash.** It has nothing to check yet: a "Parent Criteria If Child Exists" or "All Matching Children Satisfy" condition while the record has no matching related record. It doesn't block the save.
+
+**The checklist looks out of date.** It reloads after the record is saved and after most related-record changes on the page. For changes made elsewhere, such as by another user, click **Refresh**.
+
+**A production deploy fails at `activeConfigurationInThisOrgIsValid`.** The failure message lists the problems in your org's rules. Fix those rules, or turn them off, and deploy again.
+
 ## API version
 
 The classes use API 66.0 on purpose. In a scratch org on API 67.0, a query run for a standard user stopped returning records that user can't see, even in a `without sharing` class and with `WITH SYSTEM_MODE`; on API 62.0 to 66.0 it returned them. That would make a rule's answer depend on who saves the record. Keep the classes on 66.0 until that behavior is documented.

@@ -564,6 +564,38 @@ private class FieldTransitionFrameworkTest {
     }
 
     @IsTest
+    static void childConditionsCostOneRowPerParentHoweverManyChildren() {
+        Field_Transition_Rule__mdt toNeeds = rule('Opportunity', 'StageName', 'Prospecting', 'Needs Analysis');
+        useConfiguration(new List<Field_Transition_Rule__mdt>{ toNeeds }, new List<Transition_Condition__mdt>{
+            childCondition(toNeeds, FieldTransitionConditionEvaluator.CONDITION_TYPE_CHILD_RECORD_EXISTS, 'OpportunityContactRole', 'OpportunityId', 'Role = \'Business User\'', null, 'A business user'),
+            childCondition(toNeeds, FieldTransitionConditionEvaluator.CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY, 'OpportunityContactRole', 'OpportunityId', null, 'IsPrimary = true', 'Every contact primary')
+        });
+        Opportunity opp = new Opportunity(Name = 'Many Children Opp', StageName = 'Prospecting', CloseDate = Date.today().addDays(30));
+        insert opp;
+        List<Contact> contacts = new List<Contact>();
+        for (Integer i = 0; i < 300; i++) {
+            contacts.add(new Contact(LastName = 'Child ' + i));
+        }
+        insert contacts;
+        List<OpportunityContactRole> roles = new List<OpportunityContactRole>();
+        for (Contact c : contacts) {
+            roles.add(new OpportunityContactRole(OpportunityId = opp.Id, ContactId = c.Id, Role = 'Business User'));
+        }
+        insert roles;
+
+        Test.startTest();
+        Integer rowsBefore = Limits.getQueryRows();
+        Opportunity saved = new Opportunity(Id = opp.Id, StageName = 'Needs Analysis');
+        FieldTransitionValidator.validateTransitions(saved, new Opportunity(Id = opp.Id, StageName = 'Prospecting'));
+        Integer rowsUsed = Limits.getQueryRows() - rowsBefore;
+        Test.stopTest();
+
+        Assert.isTrue(rowsUsed <= 4, '300 children cost at most two rows per condition, not 300: ' + rowsUsed);
+        Assert.isTrue(saved.hasErrors(), 'no contact is primary, so the save is still blocked');
+        Assert.isFalse(saved.getErrors()[0].getMessage().contains('A business user'), 'the business users are still found');
+    }
+
+    @IsTest
     static void controllerReportsErrorsReadably() {
         useConfiguration(new List<Field_Transition_Rule__mdt>{ rule('Opportunity', 'StageName', null, 'Closed Won') }, new List<Transition_Condition__mdt>());
         try {

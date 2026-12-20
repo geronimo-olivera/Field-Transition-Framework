@@ -40,7 +40,6 @@
 		<members>Field_Transition_Checklist_Progress</members>
 		<name>CustomLabel</name>
 	</types>
-	<version>66.0</version>
 	<types>
 		<members>Field_Transition_Checklist</members>
 		<name>CustomPermission</name>
@@ -49,4 +48,5 @@
 		<members>Field_Transition_Checklist</members>
 		<name>PermissionSet</name>
 	</types>
+	<version>66.0</version>
 </Package>

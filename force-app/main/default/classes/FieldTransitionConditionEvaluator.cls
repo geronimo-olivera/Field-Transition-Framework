@@ -167,16 +167,11 @@ public without sharing class FieldTransitionConditionEvaluator {
      * @return the subset of parentIds with a matching child.
      */
     private static Set<Id> queryChildMatches(Transition_Condition__mdt condition, Set<Id> parentIds) {
-        String query = 'SELECT ' + condition.Child_Relationship_Field__c + ' FROM ' + condition.Child_Object_API_Name__c +
-            ' WHERE ' + condition.Child_Relationship_Field__c + ' IN :parentIds';
+        String childWhere = '';
         if (String.isNotBlank(condition.Child_Filter_Criteria__c)) {
-            query += ' AND (' + condition.Child_Filter_Criteria__c + ')';
+            childWhere = '(' + condition.Child_Filter_Criteria__c + ')';
         }
-        Set<Id> matches = new Set<Id>();
-        for (SObject child : Database.query(query)) {
-            matches.add((Id) child.get(condition.Child_Relationship_Field__c));
-        }
-        return matches;
+        return parentsWithChild(condition, parentIds, childWhere);
     }
 
     /**
@@ -188,19 +183,78 @@ public without sharing class FieldTransitionConditionEvaluator {
      * @return the subset of parentIds with at least one violating child.
      */
     private static Set<Id> queryViolatingParents(Transition_Condition__mdt condition, Set<Id> parentIds) {
-        String query = 'SELECT ' + condition.Child_Relationship_Field__c + ' FROM ' + condition.Child_Object_API_Name__c +
-            ' WHERE ' + condition.Child_Relationship_Field__c + ' IN :parentIds';
+        List<String> filters = new List<String>();
         if (String.isNotBlank(condition.Child_Filter_Criteria__c)) {
-            query += ' AND (' + condition.Child_Filter_Criteria__c + ')';
+            filters.add('(' + condition.Child_Filter_Criteria__c + ')');
         }
         if (String.isNotBlank(condition.Child_Required_Criteria__c)) {
-            query += ' AND (NOT (' + condition.Child_Required_Criteria__c + '))';
+            filters.add('(NOT (' + condition.Child_Required_Criteria__c + '))');
         }
-        Set<Id> violating = new Set<Id>();
+        return parentsWithChild(condition, parentIds, String.join(filters, ' AND '));
+    }
+
+    /**
+     * Which of parentIds have at least one child of the condition's child object matching childWhere.
+     * Every child row a query returns counts against the 50,000 query rows a transaction may use, so a
+     * flat query over the children would spend one row per child: 2,000 contact roles on one record
+     * cost 2,000 rows per condition. Querying the parents with a "LIMIT 1" child subquery costs at most
+     * two rows per parent, however many children each has. Falls back to the flat query when the
+     * relationship has no child relationship name or can't be used as a subquery.
+     * @param condition Supplies Child_Object_API_Name__c and Child_Relationship_Field__c.
+     * @param parentIds The parent record Ids to check. All of the same object.
+     * @param childWhere A WHERE fragment against the child object, or blank for any child.
+     * @return the subset of parentIds with a matching child.
+     */
+    private static Set<Id> parentsWithChild(Transition_Condition__mdt condition, Set<Id> parentIds, String childWhere) {
+        Set<Id> matches = new Set<Id>();
+        if (parentIds.isEmpty()) {
+            return matches;
+        }
+        String relationshipName = childRelationshipName(parentIds.iterator().next().getSObjectType(), condition);
+        if (relationshipName != null) {
+            String query = 'SELECT Id, (SELECT Id FROM ' + relationshipName +
+                (String.isNotBlank(childWhere) ? ' WHERE ' + childWhere : '') + ' LIMIT 1) FROM ' +
+                parentIds.iterator().next().getSObjectType().getDescribe().getName() + ' WHERE Id IN :parentIds';
+            try {
+                for (SObject parent : Database.query(query)) {
+                    // getSObjects returns null, not an empty list, for a parent with no matching child.
+                    List<SObject> children = parent.getSObjects(relationshipName);
+                    if (children != null && !children.isEmpty()) {
+                        matches.add(parent.Id);
+                    }
+                }
+                return matches;
+            } catch (QueryException ex) {
+                // Not every relationship can be a subquery (some objects can't be queried from their parent):
+                // use the flat query, which works for any child.
+                matches.clear();
+            }
+        }
+        String query = 'SELECT ' + condition.Child_Relationship_Field__c + ' FROM ' + condition.Child_Object_API_Name__c +
+            ' WHERE ' + condition.Child_Relationship_Field__c + ' IN :parentIds' +
+            (String.isNotBlank(childWhere) ? ' AND ' + childWhere : '');
         for (SObject child : Database.query(query)) {
-            violating.add((Id) child.get(condition.Child_Relationship_Field__c));
+            matches.add((Id) child.get(condition.Child_Relationship_Field__c));
         }
-        return violating;
+        return matches;
+    }
+
+    /**
+     * The name the parent uses for the condition's children, e.g. OpportunityContactRoles for
+     * OpportunityContactRole.OpportunityId on Opportunity.
+     * @param parentType The parent object.
+     * @param condition Supplies Child_Object_API_Name__c and Child_Relationship_Field__c.
+     * @return the relationship name, or null when the relationship has none.
+     */
+    private static String childRelationshipName(Schema.SObjectType parentType, Transition_Condition__mdt condition) {
+        for (Schema.ChildRelationship relationship : parentType.getDescribe().getChildRelationships()) {
+            if (relationship.getRelationshipName() != null &&
+                relationship.getChildSObject().getDescribe().getName().equalsIgnoreCase(condition.Child_Object_API_Name__c) &&
+                relationship.getField().getDescribe().getName().equalsIgnoreCase(condition.Child_Relationship_Field__c)) {
+                return relationship.getRelationshipName();
+            }
+        }
+        return null;
     }
 
     /**
