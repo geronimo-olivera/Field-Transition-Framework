@@ -86,8 +86,9 @@ public without sharing class FieldTransitionConditionEvaluator {
         if (condition.Condition_Type__c == CONDITION_TYPE_PARENT_CRITERIA_IF_CHILD_EXISTS) {
             return !childMatches(context, condition, record.Id) || parentMatchesCriteria(record, condition.Parent_Filter_Criteria__c);
         }
-        System.debug(LoggingLevel.WARN, 'Unknown Condition_Type__c: ' + condition.Condition_Type__c + ' — condition ignored.');
-        return true;
+        // Like any other condition that can't be evaluated, an unknown type counts as not met rather than letting the transition through.
+        System.debug(LoggingLevel.ERROR, 'Unknown Condition_Type__c: ' + condition.Condition_Type__c + ' — condition treated as not satisfied.');
+        return false;
     }
 
     /**
@@ -101,6 +102,26 @@ public without sharing class FieldTransitionConditionEvaluator {
     public static Boolean evaluate(Transition_Condition__mdt condition, SObject record) {
         BulkContext context = prefetch(new List<Transition_Condition__mdt>{ condition }, new Map<Id, Set<Id>>{ condition.Id => new Set<Id>{ record.Id } });
         return evaluate(condition, record, context);
+    }
+
+    /**
+     * Says whether a condition applies to the record yet. "Parent Criteria If Child Exists" and "All Matching
+     * Children Satisfy" only check something once the record has a child matching Child_Filter_Criteria__c;
+     * without one they pass because there's nothing to check. The checklist uses this to show such a condition
+     * as not applying yet, rather than as met. Every other type always applies. Costs one query for those two types.
+     * @param condition The condition.
+     * @param record The record, with its Id.
+     * @return false only for those two types when no matching child exists. A query that fails counts as applying.
+     */
+    public static Boolean isApplicable(Transition_Condition__mdt condition, SObject record) {
+        if (condition.Condition_Type__c != CONDITION_TYPE_PARENT_CRITERIA_IF_CHILD_EXISTS && condition.Condition_Type__c != CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY) { return true; }
+        if (record.Id == null) { return false; }
+        try {
+            return queryChildMatches(condition, new Set<Id>{ record.Id }).contains(record.Id);
+        } catch (Exception ex) {
+            System.debug(LoggingLevel.ERROR, 'Could not check whether Transition_Condition__mdt "' + condition.DeveloperName + '" applies: ' + ex.getMessage());
+            return true;
+        }
     }
 
     /**
@@ -338,7 +359,9 @@ public without sharing class FieldTransitionConditionEvaluator {
 
     /**
      * Evaluates an IN-style value list against a field: matches if the field equals any listed value. For a
-     * multi-select picklist, as in SOQL, a listed value matches only the exact same set of selections.
+     * multi-select picklist, as in SOQL, a listed value matches only the exact same set of selections. Date and
+     * datetime fields take literal values, e.g. CloseDate IN (2026-01-01, 2026-02-01); date literals such as
+     * TODAY aren't supported in a list.
      * @param fieldValue The field's current value.
      * @param fieldType The field's data type.
      * @param valueToken The parenthesized value list, e.g. ('A', 'B').
@@ -355,6 +378,10 @@ public without sharing class FieldTransitionConditionEvaluator {
             String trimmed = rawValue.trim();
             if (fieldType == Schema.DisplayType.MULTIPICKLIST) {
                 if (multiPicklistEquals((String) fieldValue, unquote(trimmed))) { return true; }
+            } else if (fieldType == Schema.DisplayType.DATE) {
+                if ((Date) fieldValue == Date.valueOf(isQuoted(trimmed) ? unquote(trimmed) : trimmed)) { return true; }
+            } else if (fieldType == Schema.DisplayType.DATETIME) {
+                if ((Datetime) fieldValue == parseDatetimeLiteral(isQuoted(trimmed) ? unquote(trimmed) : trimmed)) { return true; }
             } else if (isQuoted(trimmed)) {
                 if (textEquals(fieldValue, fieldType, unquote(trimmed))) { return true; }
             } else {

@@ -28,7 +28,7 @@ See [`docs/USAGE.md`](docs/USAGE.md) for how to configure a rule, every supporte
 - [`force-app/main/default/classes/FieldTransitionRequirementController.cls`](force-app/main/default/classes/FieldTransitionRequirementController.cls) — thin `@AuraEnabled` entry point the LWC calls.
 - [`force-app/main/default/classes/FieldTransitionFrameworkTest.cls`](force-app/main/default/classes/FieldTransitionFrameworkTest.cls) — test coverage. Doesn't cover everything — see [Tests](#tests) below.
 - [`force-app/main/default/lwc/fieldTransitionChecklist/`](force-app/main/default/lwc/fieldTransitionChecklist) — drop this on a record page to show pending requirements. Has Jest tests in `__tests__`.
-- [`force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml`](force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml) — assign it to users who should see the checklist.
+- [`force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml`](force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml) — assign it to users who should see the checklist. It includes a custom permission to use as the component's visibility filter.
 - [`force-app/main/default/objects/Field_Transition_Rule__mdt/`](force-app/main/default/objects/Field_Transition_Rule__mdt) and [`Transition_Condition__mdt/`](force-app/main/default/objects/Transition_Condition__mdt) — the two custom metadata types. This repo ships the types, fields, and layouts only — no records. Your rules and conditions are your org's own configuration; see [`docs/USAGE.md`](docs/USAGE.md) for how to create them.
 
 ## Custom metadata: `Field_Transition_Rule__mdt`
@@ -63,9 +63,9 @@ One or more per rule. **Every** active condition on a rule must be satisfied for
 
 ## Tests
 
-**Apex:** `FieldTransitionFrameworkTest` has 18 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 94% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have; its matching is tested directly). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
+**Apex:** `FieldTransitionFrameworkTest` has 25 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 93% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have; its matching is tested directly). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
 
-**LWC:** 7 Jest tests, 100% of the component's lines. Run them with `npm install` and `npm test`.
+**LWC:** 13 Jest tests, 100% of the component's lines. Run them with `npm install` and `npm test`.
 
 ### Tested end to end
 

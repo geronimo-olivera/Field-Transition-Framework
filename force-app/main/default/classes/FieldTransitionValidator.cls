@@ -8,6 +8,10 @@
  **/
 public inherited sharing class FieldTransitionValidator {
 
+    private static final Set<Schema.DisplayType> NUMERIC_TYPES = new Set<Schema.DisplayType>{
+        Schema.DisplayType.DOUBLE, Schema.DisplayType.CURRENCY, Schema.DisplayType.PERCENT, Schema.DisplayType.INTEGER, Schema.DisplayType.LONG
+    };
+
     /**
      * Validates a batch of records against every active Field_Transition_Rule__mdt for their object.
      * A rule whose Field_API_Name__c no longer exists on the object is skipped and logged rather than
@@ -26,7 +30,7 @@ public inherited sharing class FieldTransitionValidator {
         for (Field_Transition_Rule__mdt rule : rules) { ruleIds.add(rule.Id); }
         Map<Id, List<Transition_Condition__mdt>> conditionsByRuleId = FieldTransitionMetadataService.getActiveConditionsByRuleId(ruleIds);
 
-        Map<Id, List<SObject>> matchingRecordsByRuleId = groupMatchingRecordsByRule(newRecords, oldMap, rules);
+        Map<Id, List<SObject>> matchingRecordsByRuleId = groupMatchingRecordsByRule(newRecords, oldMap, rules, objectDescribe.fields.getMap());
         if (matchingRecordsByRuleId.isEmpty()) { return; }
 
         FieldTransitionConditionEvaluator.BulkContext context = buildBulkContext(matchingRecordsByRuleId, conditionsByRuleId);
@@ -60,14 +64,15 @@ public inherited sharing class FieldTransitionValidator {
      * @param newRecords The records being saved.
      * @param oldMap The previous version of each record, keyed by Id. Can be null.
      * @param rules Active rules for the records' object.
+     * @param fieldMap The object's fields, to compare each governed field by its type.
      * @return matching records, keyed by the Id of the rule they match.
      */
-    private static Map<Id, List<SObject>> groupMatchingRecordsByRule(List<SObject> newRecords, Map<Id, SObject> oldMap, List<Field_Transition_Rule__mdt> rules) {
+    private static Map<Id, List<SObject>> groupMatchingRecordsByRule(List<SObject> newRecords, Map<Id, SObject> oldMap, List<Field_Transition_Rule__mdt> rules, Map<String, Schema.SObjectField> fieldMap) {
         Map<Id, List<SObject>> matchingRecordsByRuleId = new Map<Id, List<SObject>>();
         for (SObject newRecord : newRecords) {
             SObject oldRecord = oldMap != null && newRecord.Id != null ? oldMap.get(newRecord.Id) : null;
             for (Field_Transition_Rule__mdt rule : rules) {
-                if (!matchesTransition(rule, newRecord, oldRecord)) { continue; }
+                if (!matchesTransition(rule, newRecord, oldRecord, fieldMap)) { continue; }
                 if (!matchingRecordsByRuleId.containsKey(rule.Id)) {
                     matchingRecordsByRuleId.put(rule.Id, new List<SObject>());
                 }
@@ -110,24 +115,49 @@ public inherited sharing class FieldTransitionValidator {
      * @param rule The rule to check.
      * @param newRecord The record's new (in-memory) state.
      * @param oldRecord The record's previous state. Null on insert.
+     * @param fieldMap The object's fields, to compare the governed field by its type.
      * @return true if rule.Field_API_Name__c is changing to rule.To_Value__c (and, if set, from rule.From_Value__c).
      */
-    private static Boolean matchesTransition(Field_Transition_Rule__mdt rule, SObject newRecord, SObject oldRecord) {
+    private static Boolean matchesTransition(Field_Transition_Rule__mdt rule, SObject newRecord, SObject oldRecord, Map<String, Schema.SObjectField> fieldMap) {
         Boolean isInsert = oldRecord == null;
         if (isInsert && (!rule.Apply_On_Insert__c || String.isNotBlank(rule.From_Value__c))) { return false; }
-        String newValue;
-        String oldValue;
+        Object newValue;
+        Object oldValue;
         try {
-            newValue = String.valueOf(newRecord.get(rule.Field_API_Name__c));
-            oldValue = isInsert ? null : String.valueOf(oldRecord.get(rule.Field_API_Name__c));
+            newValue = newRecord.get(rule.Field_API_Name__c);
+            oldValue = isInsert ? null : oldRecord.get(rule.Field_API_Name__c);
         } catch (Exception ex) {
             System.debug(LoggingLevel.ERROR, 'Field_Transition_Rule__mdt "' + rule.DeveloperName + '" references a field that does not exist on ' + newRecord.getSObjectType().getDescribe().getName() + ': "' + rule.Field_API_Name__c + '". Rule skipped. ' + ex.getMessage());
             return false;
         }
-        if (newValue != rule.To_Value__c) { return false; }
-        if (!isInsert && newValue == oldValue) { return false; }
-        if (String.isNotBlank(rule.From_Value__c) && oldValue != rule.From_Value__c) { return false; }
+        Schema.SObjectField field = fieldMap.get(rule.Field_API_Name__c);
+        Schema.DisplayType fieldType = field == null ? null : field.getDescribe().getType();
+        if (!valueMatches(newValue, fieldType, rule.To_Value__c)) { return false; }
+        if (!isInsert && String.valueOf(newValue) == String.valueOf(oldValue)) { return false; }
+        if (String.isNotBlank(rule.From_Value__c) && !valueMatches(oldValue, fieldType, rule.From_Value__c)) { return false; }
         return true;
+    }
+
+    /**
+     * Compares a governed field's value with a rule's From_Value__c or To_Value__c. Number, currency and percent
+     * fields compare as numbers, so a To_Value__c of 100 matches a stored 100.00; everything else compares as text,
+     * ignoring case. Shared with FieldTransitionRequirementService so the checklist and the save agree.
+     * @param fieldValue The field's value.
+     * @param fieldType The field's data type. Null compares as text.
+     * @param configured The value from the rule.
+     * @return true if they're the same value. A blank field matches only a blank configured value.
+     */
+    public static Boolean valueMatches(Object fieldValue, Schema.DisplayType fieldType, String configured) {
+        if (fieldValue == null || String.isBlank(String.valueOf(fieldValue))) { return String.isBlank(configured); }
+        if (String.isBlank(configured)) { return false; }
+        if (NUMERIC_TYPES.contains(fieldType)) {
+            try {
+                return Decimal.valueOf(String.valueOf(fieldValue)) == Decimal.valueOf(configured.trim());
+            } catch (TypeException ex) {
+                return false;
+            }
+        }
+        return String.valueOf(fieldValue) == configured;
     }
 
     /**

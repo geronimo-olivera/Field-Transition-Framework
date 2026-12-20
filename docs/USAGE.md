@@ -43,7 +43,7 @@ This repo ships the two custom metadata *types* — no rule or condition records
 
   ```xml
   <?xml version="1.0" encoding="UTF-8"?>
-  <CustomMetadata xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://soap.sforce.com/2006/04/metadata">
+  <CustomMetadata xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://soap.sforce.com/2006/04/metadata">
       <label>Prospecting to Qualification</label>
       <protected>false</protected>
       <values><field>Object_API_Name__c</field><value xsi:type="xsd:string">Opportunity</value></values>
@@ -59,7 +59,7 @@ Either way, the fields are:
 
 1. `Object_API_Name__c` — the object, e.g. `Opportunity`.
 2. `Field_API_Name__c` — the field being watched, e.g. `StageName`.
-3. `To_Value__c` — the value that triggers this rule, e.g. `Closed Won`.
+3. `To_Value__c` — the value that triggers this rule, e.g. `Closed Won`. On a number, currency or percent field it's compared as a number, so `100` matches a stored `100.00`; on every other field it's compared as text, ignoring case.
 4. `From_Value__c` — optional. Leave it blank if the rule should apply no matter what the field's previous value was; set it if the rule is specific to one transition, e.g. `Negotiation/Review`.
 5. `Is_Active__c` — `true`, or the rule is silently ignored.
 6. `Order__c` — the order rules are evaluated in when more than one is active for the same object/field. It does **not** make rules mutually exclusive: if two active rules both match the same transition (e.g. one scoped to `From_Value__c = Prospecting` and another left blank so it matches from anywhere), both apply, and their conditions are effectively ANDed together — every matching rule has to pass independently, it isn't "first match wins."
@@ -183,6 +183,7 @@ Amount >= 5000
 Probability >= 75
 NumberOfEmployees < 1000
 Amount = 12345.67
+Amount IN (100, 200)
 ```
 
 In a multi-currency org, `Amount` comparisons are against the record's raw stored amount, in whatever currency that record is in — there's no conversion to a corporate/reference currency. A rule like `Amount > 10000` means something different for a USD Opportunity than a JPY one; scope separate rules per currency if that matters for you.
@@ -206,7 +207,10 @@ CloseDate > 2026-01-01
 CloseDate = TODAY
 CloseDate = THIS_WEEK
 CloseDate >= LAST_N_DAYS:30
+CloseDate IN (2026-01-01, 2026-02-01)
 ```
+
+`IN` and `NOT IN` take absolute dates (or datetimes, on a Date/Time field), not date literals.
 
 Supported literals: `TODAY`, `YESTERDAY`, `TOMORROW`, `THIS_WEEK`, `LAST_WEEK`, `NEXT_WEEK`, `THIS_MONTH`, `LAST_MONTH`, `NEXT_MONTH`, `THIS_QUARTER`, `LAST_QUARTER`, `NEXT_QUARTER`, `THIS_YEAR`, `LAST_YEAR`, `NEXT_YEAR`, and the `:n`-suffixed family — `LAST_N_DAYS:n`, `NEXT_N_DAYS:n`, `N_DAYS_AGO:n`, `LAST_N_WEEKS:n`, `NEXT_N_WEEKS:n`, `N_WEEKS_AGO:n`, `LAST_N_MONTHS:n`, `NEXT_N_MONTHS:n`, `N_MONTHS_AGO:n`, `LAST_N_QUARTERS:n`, `NEXT_N_QUARTERS:n`, `N_QUARTERS_AGO:n`, `LAST_N_YEARS:n`, `NEXT_N_YEARS:n`, `N_YEARS_AGO:n`. Weeks start on the running user's locale's first day of the week, as in SOQL (Sunday for en_US, Monday for many other locales); quarters are calendar quarters. The boundaries match SOQL: `LAST_N_DAYS:n` includes today, `NEXT_N_DAYS:n` starts tomorrow, and the `N_WEEKS`, `N_MONTHS`, `N_QUARTERS` and `N_YEARS` literals cover whole periods before or after the current one, leaving the current week, month, quarter or year out. **Fiscal-year literals aren't supported** — they depend on org-specific fiscal year settings this framework has no visibility into.
 
@@ -251,17 +255,21 @@ These rules were verified by comparing the evaluator with real SOQL queries on t
 
 It groups its output by governed field, shows every reachable next value from the record's current state, and marks each condition as met or not yet met. It's read-only — it never blocks a save, it only reports.
 
-Users need the **Field Transition Checklist** permission set to use it. It grants access to the Apex controller and read access to the two rule metadata types; without it, the component shows an access error. Blocking saves needs no permission at all.
+Users need the **Field Transition Checklist** permission set to use it. It grants access to the Apex controller and the **Field Transition Checklist** custom permission. Without the permission set, the component shows an access error, so set its visibility in Lightning App Builder: select the component, then **Set Component Visibility** → **Add Filter** → **Advanced** → **Permissions** → **Custom Permission** → `Field_Transition_Checklist`. Users without the permission set then don't see the component at all. Blocking saves needs no permission at all.
 
-The checklist reloads by itself when the record is saved, and has a Refresh button for changes to related records.
+The permission set doesn't grant access to the two rule metadata types, and users don't need it: the checklist reads the rules in system mode and shows only the transitions that apply to the record, with each condition's `Message__c`, never its criteria. Don't give users read access to the metadata types unless they should be able to read every rule and its criteria through the API.
+
+Each transition shows how many of its conditions are met ("3 of 5 met"), and a transition with no active conditions says it's always allowed. A "Parent Criteria If Child Exists" or "All Matching Children Satisfy" condition passes while the record has no matching related record, because there's nothing to check yet; the checklist shows it with a dash, as not applying yet, and leaves it out of the count, so it doesn't look done. Every text in the component is a custom label (`Field_Transition_Checklist_*` and `Field_Transition_Any_Value`), so it can be translated in Setup → Translation Workbench, and every status icon has text for screen readers.
+
+The checklist reloads by itself when the record is saved, when the page refreshes its components (for example after a standard action saves a related record), and when the user comes back to the browser tab. The Refresh button covers anything else, such as a related record changed by someone else.
 
 The checklist and the save always agree. Conditions are evaluated without sharing, so a requirement met by a child record the user can't see counts as met in both places. Only pass/fail and the configured messages are shown, never the child records themselves.
 
-The checklist shows the same thing to every user who can see the record and the page it's on — it doesn't hide a condition or its `Message__c` based on the viewer's field-level security. That's a deliberate default (everyone sees the same requirements), not an oversight; if your org needs the checklist itself restricted by FLS, that's a change to make in `FieldTransitionRequirementService` before deploying it.
+The checklist shows the same conditions and `Message__c` texts to every user who can see the record and the page it's on, whatever their field-level security on the fields a condition checks. The one exception is the governed field itself: the checklist shows its current value and where it can go next, so a rule on a field the viewer can't read is left out of the checklist. The save still enforces it for everyone.
 
 ## Checking your configuration
 
-`FieldTransitionMetadataService.validateConfiguration()` checks every active rule and condition and returns one readable problem per mistake: an object or field that doesn't exist, a `From_Value__c` or `To_Value__c` that isn't an active picklist value, an unknown condition type, a missing or invalid `Parent_Filter_Criteria__c`, a child object or relationship field that doesn't exist or doesn't point to the rule's object, and child criteria that aren't valid SOQL. The test `activeConfigurationInThisOrgIsValid` runs it on every deploy, so a typo fails the deploy instead of blocking users.
+`FieldTransitionMetadataService.validateConfiguration()` checks every active rule and condition and returns one readable problem per mistake: an object or field that doesn't exist, a `From_Value__c` or `To_Value__c` that isn't an active picklist value, an unknown condition type, a missing or invalid `Parent_Filter_Criteria__c`, a child object or relationship field that doesn't exist or doesn't point to the rule's object, child criteria that aren't valid SOQL, a `Child Record Exists` condition on a rule that applies on insert (a new record has no children, so it would block every insert), and criteria or child fields the condition's type ignores. A condition with an unknown type counts as not met, like any condition that can't be evaluated. The test `activeConfigurationInThisOrgIsValid` runs it on every deploy, so a typo fails the deploy instead of blocking users.
 
 ## API version
 

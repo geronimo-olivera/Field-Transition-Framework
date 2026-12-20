@@ -27,9 +27,24 @@
 		<members>Field_Transition_Blocked_Error</members>
 		<members>Field_Transition_Checklist_Title</members>
 		<members>Field_Transition_Checklist_Empty_State</members>
+		<members>Field_Transition_Any_Value</members>
+		<members>Field_Transition_Checklist_Refresh</members>
+		<members>Field_Transition_Checklist_Loading</members>
+		<members>Field_Transition_Checklist_Error</members>
+		<members>Field_Transition_Checklist_Met</members>
+		<members>Field_Transition_Checklist_Not_Met</members>
+		<members>Field_Transition_Checklist_Not_Applicable</members>
+		<members>Field_Transition_Checklist_Ready</members>
+		<members>Field_Transition_Checklist_Pending</members>
+		<members>Field_Transition_Checklist_No_Requirements</members>
+		<members>Field_Transition_Checklist_Progress</members>
 		<name>CustomLabel</name>
 	</types>
 	<version>66.0</version>
+	<types>
+		<members>Field_Transition_Checklist</members>
+		<name>CustomPermission</name>
+	</types>
 	<types>
 		<members>Field_Transition_Checklist</members>
 		<name>PermissionSet</name>

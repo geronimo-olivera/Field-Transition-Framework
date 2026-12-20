@@ -24,4 +24,92 @@
         <shortDescription>Shown in the fieldTransitionChecklist LWC when no rule applies to the record</shortDescription>
         <value>No configured transitions apply to this record.</value>
     </labels>
+    <labels>
+        <fullName>Field_Transition_Any_Value</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Shown as the from value of a rule with a blank From_Value__c</shortDescription>
+        <value>Any</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Refresh</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Refresh button of the fieldTransitionChecklist LWC</shortDescription>
+        <value>Refresh</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Loading</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Spinner text of the fieldTransitionChecklist LWC</shortDescription>
+        <value>Loading</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Error</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Shown when the checklist fails to load and the server gives no message</shortDescription>
+        <value>An unexpected error occurred while loading the checklist.</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Met</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Screen reader text for a condition that is met</shortDescription>
+        <value>Met</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Not_Met</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Screen reader text for a condition that is not met</shortDescription>
+        <value>Not met</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Not_Applicable</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Shown for a condition that applies only once a matching related record exists</shortDescription>
+        <value>Doesn&apos;t apply yet</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Ready</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Screen reader text for a transition whose conditions are all met</shortDescription>
+        <value>Ready</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Pending</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Screen reader text for a transition with unmet conditions</shortDescription>
+        <value>Requirements pending</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_No_Requirements</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Shown for a transition that has no active conditions</shortDescription>
+        <value>No requirements: this change is always allowed.</value>
+    </labels>
+    <labels>
+        <fullName>Field_Transition_Checklist_Progress</fullName>
+        <categories>FieldTransitionChecklist</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Progress of a transition: {0} conditions met, {1} conditions in total</shortDescription>
+        <value>{0} of {1} met</value>
+    </labels>
 </CustomLabels>
