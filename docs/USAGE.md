@@ -242,6 +242,7 @@ Blank fields behave as in SOQL:
 - Id and lookup fields accept the 15- or the 18-character Id: `OwnerId = '005xx000001Sv6A'` matches.
 - In `LIKE`, a backslash makes the next character literal: `Code__c LIKE 'PRJ\_%'` matches a real underscore.
 - Spaces around the operator are optional: `Amount>=100` works.
+- One difference from SOQL: write an apostrophe as is, without a backslash: `LastName = 'O'Brien'`. Values in an `IN` or `NOT IN` list can't contain an apostrophe or a double quote.
 
 These rules were verified by comparing the evaluator with real SOQL queries on the same records, for 86 criteria covering every field type, operator and date literal.
 
