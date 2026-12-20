@@ -11,13 +11,53 @@ Stage-gating logic (an Opportunity can't move to a given stage until X, Y, Z are
 - **Configuration over code** — which field, which transition, and which conditions block it live in `Field_Transition_Rule__mdt` and `Transition_Condition__mdt` records. Adding, disabling, or changing a requirement doesn't require touching Apex.
 - **Works on any object and any field** — nothing in the framework is specific to Opportunity/StageName or any other object. `Object_API_Name__c` and `Field_API_Name__c` are plain text.
 - **Four ways to express a requirement** — a related child record must (or must not) exist, a field on the record itself must match a comparison, or a combination of both. See [`docs/USAGE.md`](docs/USAGE.md) for the full reference.
-- **Bulk-safe** — validating a batch of records costs one query per distinct condition that batch actually needs, not one per record. A 1,000-record update used 10 queries in total.
+- **Bulk-safe** — validating a batch of records costs one query per distinct condition that batch actually needs, not one per record, and at most two query rows per record for each child condition, however many children a record has. A 1,000-record update used 10 queries in total.
 - **SOQL semantics** — `Parent_Filter_Criteria__c` behaves like a SOQL `WHERE` clause, including blank fields, multi-select picklists, 15-character Ids and date literals, verified against real SOQL on 86 criteria.
 - **Clear errors** — a blocked save names the field and lists exactly which requirements are missing.
 - **Same answer for every user** — conditions are evaluated without sharing, so the checklist and the save always agree, whoever is looking.
 - **A companion checklist, not just a blocker** — `fieldTransitionChecklist` is a Lightning web component you can drop on any record page. It shows every reachable next value for a governed field and which of its conditions are already met, before the user tries to save.
 
 See [`docs/USAGE.md`](docs/USAGE.md) for how to configure a rule, every supported operator and field type with worked examples, and what to avoid.
+
+## Getting started
+
+Installing the framework gives you the engine, not a working rule. Five steps get you from nothing to a blocked save and a checklist on the page.
+
+### 1. Deploy the framework
+
+Any of these deploys the same thing: the Apex classes, both custom metadata types with their fields and layouts, the custom labels, the checklist component, its custom permission and its permission set.
+
+- **One click:** [![Deploy to Salesforce](https://raw.githubusercontent.com/afawcett/githubsfdeploy/master/deploy.png)](https://githubsfdeploy.herokuapp.com?owner=geronimo-olivera&repo=Field-Transition-Framework&ref=master) Choose production or sandbox and log in. The deploy runs through [GitHub Salesforce Deploy](https://github.com/afawcett/githubsfdeploy), a free open-source tool by Andrew Fawcett.
+- **VS Code** with the [Salesforce Extension Pack](https://developer.salesforce.com/tools/vscode/): clone this repo, authorize your org (`SFDX: Authorize an Org`), then right-click [`manifest/package.xml`](manifest/package.xml) and choose **SFDX: Deploy Source in Manifest to Org**.
+- **Salesforce CLI:** clone this repo and run `sf project deploy start --source-dir force-app --target-org <your-org>`.
+
+Try it in a sandbox first. A production deploy runs your org's Apex tests, including `activeConfigurationInThisOrgIsValid`, which checks your rules.
+
+### 2. Call the validator from a trigger
+
+Nothing is blocked until a trigger calls `FieldTransitionValidator` in `before update` on each object you govern. The framework doesn't ship one, so it fits whatever trigger setup you already have:
+
+```apex
+trigger OpportunityTrigger on Opportunity (before update) {
+    FieldTransitionValidator.validateTransitions(Trigger.new, Trigger.oldMap);
+}
+```
+
+Add `before insert` if any rule uses `Apply_On_Insert__c`. See [Wiring it into your org](docs/USAGE.md#wiring-it-into-your-org).
+
+### 3. Create a rule and its conditions
+
+In Setup → Custom Metadata Types → **Field Transition Rule** → Manage Records, create the rule: which object and field, and which change it governs. Then, under **Transition Condition**, add what must be true for that change. Make sure both are active. See [Creating a rule](docs/USAGE.md#creating-a-rule) and [Creating conditions](docs/USAGE.md#creating-conditions).
+
+Try the change on a record: the save is blocked and the error lists what's missing.
+
+### 4. Add the checklist to the record page
+
+In Lightning App Builder, drag **Transition Checklist** onto the record page and set its visibility to the `Field_Transition_Checklist` custom permission. See [Adding the checklist LWC to a record page](docs/USAGE.md#adding-the-checklist-lwc-to-a-record-page).
+
+### 5. Give users the permission set
+
+Assign the **Field Transition Checklist** permission set to everyone who should see the checklist. The save is enforced for every user, with or without it.
 
 ## Contents
 
@@ -63,7 +103,7 @@ One or more per rule. **Every** active condition on a rule must be satisfied for
 
 ## Tests
 
-**Apex:** `FieldTransitionFrameworkTest` has 25 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 93% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have; its matching is tested directly). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
+**Apex:** `FieldTransitionFrameworkTest` has 26 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 92% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have, and is tested directly; the fallback for a child relationship that can't be a subquery isn't reached by standard objects). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
 
 **LWC:** 13 Jest tests, 100% of the component's lines. Run them with `npm install` and `npm test`.
 
@@ -87,27 +127,9 @@ sf project deploy start --manifest manifest/package.xml --target-org ftf
 sf apex run test --target-org ftf --test-level RunLocalTests --code-coverage --wait 20
 ```
 
-## Deploy to an org
-
-### One click
-
-[![Deploy to Salesforce](https://raw.githubusercontent.com/afawcett/githubsfdeploy/master/deploy.png)](https://githubsfdeploy.herokuapp.com?owner=geronimo-olivera&repo=Field-Transition-Framework&ref=master)
-
-Click the button, choose production or sandbox, and log in to the org. The deploy runs through [GitHub Salesforce Deploy](https://github.com/afawcett/githubsfdeploy), a free open-source tool by Andrew Fawcett. Try it in a sandbox first: a production deploy also runs your org's Apex tests.
-
-### From VS Code
-
-You need [VS Code with the Salesforce Extension Pack](https://developer.salesforce.com/tools/vscode/) and an authenticated org.
-
-1. Clone this repo and open it in VS Code.
-2. Authenticate to your target org (`SFDX: Authorize an Org`, or `sf org login web` from the CLI).
-3. Right-click [`manifest/package.xml`](manifest/package.xml) and choose **SFDX: Deploy Source in Manifest to Org**.
-
-That deploys the Apex classes, both custom metadata types with their fields and layouts, the custom labels, the checklist LWC and its permission set — everything except your own rules/conditions and the trigger that calls `FieldTransitionValidator`, both of which are yours to create. See [`docs/USAGE.md`](docs/USAGE.md) for both.
-
 ## Documentation
 
-- [`docs/USAGE.md`](docs/USAGE.md) — wiring it into a trigger, creating rules and conditions, every operator and field type with worked examples (string, picklist, multi-select picklist, number/currency/percent, boolean, date, datetime), adding the checklist LWC to a page, and what to avoid.
+- [`docs/USAGE.md`](docs/USAGE.md) — wiring it into a trigger, creating rules and conditions, every operator and field type with worked examples (string, picklist, multi-select picklist, number/currency/percent, boolean, date, datetime), adding the checklist LWC to a page, who can change the rules, known limitations, troubleshooting, and what to avoid.
 
 ## License
 
