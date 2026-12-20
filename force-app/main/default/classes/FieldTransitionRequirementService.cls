@@ -9,6 +9,10 @@
  **/
 public inherited sharing class FieldTransitionRequirementService {
 
+    /** Lets a test treat fields as unreadable for the running user, since a test can't take away field access. */
+    @TestVisible
+    private static Set<String> unreadableFieldsOverride;
+
     /**
      * Builds the full requirement checklist for one record, grouped by the fields governed by active
      * Field_Transition_Rule__mdt records for that record's object.
@@ -32,7 +36,8 @@ public inherited sharing class FieldTransitionRequirementService {
     /**
      * Groups reachable transitions (and their evaluated conditions) by governed field, preserving each
      * field's first-seen order and each rule's Order__c order. A rule whose Field_API_Name__c wasn't
-     * queryable (see queryRecord) is skipped and logged rather than thrown.
+     * queryable (see queryRecord) is skipped and logged rather than thrown. A rule on a field the running user
+     * can't read is left out, since the checklist would otherwise show that field's value.
      * @param rules Active rules for the record's object.
      * @param conditionsByRuleId Active conditions for those rules, keyed by rule Id.
      * @param record The record, already loaded with every valid field the rules and conditions need.
@@ -42,16 +47,20 @@ public inherited sharing class FieldTransitionRequirementService {
     private static List<FieldRequirementGroup> buildGroups(List<Field_Transition_Rule__mdt> rules, Map<Id, List<Transition_Condition__mdt>> conditionsByRuleId, SObject record, String objectApiName) {
         Map<String, FieldRequirementGroup> groupsByField = new Map<String, FieldRequirementGroup>();
         List<String> fieldOrder = new List<String>();
+        Map<String, Schema.SObjectField> fieldMap = Schema.getGlobalDescribe().get(objectApiName).getDescribe().fields.getMap();
 
         for (Field_Transition_Rule__mdt rule : rules) {
-            String currentValue;
-            try {
-                currentValue = String.valueOf(record.get(rule.Field_API_Name__c));
-            } catch (Exception ex) {
-                System.debug(LoggingLevel.ERROR, 'Field_Transition_Rule__mdt "' + rule.DeveloperName + '" references a field that does not exist: "' + rule.Field_API_Name__c + '". Rule skipped. ' + ex.getMessage());
+            Schema.SObjectField field = String.isBlank(rule.Field_API_Name__c) ? null : fieldMap.get(rule.Field_API_Name__c);
+            if (field == null) {
+                System.debug(LoggingLevel.ERROR, 'Field_Transition_Rule__mdt "' + rule.DeveloperName + '" references a field that does not exist: "' + rule.Field_API_Name__c + '". Rule skipped.');
                 continue;
             }
-            if (!isReachableFrom(rule, currentValue) || rule.To_Value__c == currentValue) { continue; }
+            if (!isReadable(field.getDescribe())) { continue; }
+            // queryRecord selected every governed field that exists, so this read can't fail.
+            Object rawValue = record.get(rule.Field_API_Name__c);
+            Schema.DisplayType fieldType = field.getDescribe().getType();
+            if (!isReachableFrom(rule, rawValue, fieldType) || FieldTransitionValidator.valueMatches(rawValue, fieldType, rule.To_Value__c)) { continue; }
+            String currentValue = rawValue == null ? null : String.valueOf(rawValue);
 
             if (!groupsByField.containsKey(rule.Field_API_Name__c)) {
                 groupsByField.put(rule.Field_API_Name__c, new FieldRequirementGroup(rule.Field_API_Name__c, getFieldLabel(objectApiName, rule.Field_API_Name__c), currentValue));
@@ -69,10 +78,20 @@ public inherited sharing class FieldTransitionRequirementService {
      * Checks whether a rule's transition can be reached from the record's current field value.
      * @param rule The rule to check.
      * @param currentValue The field's current value.
-     * @return true if rule.From_Value__c is blank (applies from any value) or equals currentValue.
+     * @param fieldType The field's data type.
+     * @return true if rule.From_Value__c is blank (applies from any value) or matches currentValue.
      */
-    private static Boolean isReachableFrom(Field_Transition_Rule__mdt rule, String currentValue) {
-        return String.isBlank(rule.From_Value__c) || rule.From_Value__c == currentValue;
+    private static Boolean isReachableFrom(Field_Transition_Rule__mdt rule, Object currentValue, Schema.DisplayType fieldType) {
+        return String.isBlank(rule.From_Value__c) || FieldTransitionValidator.valueMatches(currentValue, fieldType, rule.From_Value__c);
+    }
+
+    /**
+     * @param describe A governed field.
+     * @return true if the running user can read the field.
+     */
+    private static Boolean isReadable(Schema.DescribeFieldResult describe) {
+        if (unreadableFieldsOverride != null && unreadableFieldsOverride.contains(describe.getName())) { return false; }
+        return describe.isAccessible();
     }
 
     /**

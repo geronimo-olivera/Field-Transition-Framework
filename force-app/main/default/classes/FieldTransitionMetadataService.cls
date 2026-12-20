@@ -20,6 +20,14 @@ public inherited sharing class FieldTransitionMetadataService {
     @TestVisible
     private static List<Transition_Condition__mdt> conditionsOverride;
 
+    /**
+     * Rules and conditions read once per transaction. The conditions query selects long text fields, so unlike
+     * most custom metadata queries it counts against the SOQL limit: without the cache, every 200-record trigger
+     * chunk of a large save would run it again.
+     */
+    private static List<Field_Transition_Rule__mdt> cachedRules;
+    private static List<Transition_Condition__mdt> cachedConditions;
+
     private static final Set<String> CHILD_CONDITION_TYPES = new Set<String>{
         FieldTransitionConditionEvaluator.CONDITION_TYPE_CHILD_RECORD_EXISTS,
         FieldTransitionConditionEvaluator.CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY,
@@ -59,7 +67,9 @@ public inherited sharing class FieldTransitionMetadataService {
      * Checks every active rule and condition and reports what would make it block or allow saves wrongly: an
      * object or field that doesn't exist, a From/To value that isn't one of a picklist's values, a child object
      * or relationship field that doesn't exist or doesn't point to the rule's object, child criteria that don't
-     * compile as SOQL, and parent criteria with bad syntax or a value that doesn't fit the field. Call it from a
+     * compile as SOQL, parent criteria with bad syntax or a value that doesn't fit the field, a Child Record
+     * Exists condition on a rule that applies on insert (it can never be met there), and criteria or child
+     * fields that the condition's type ignores. Call it from a
      * test in your org so a typo fails the deploy instead of blocking users in production.
      * @return one readable problem per mistake. Empty when everything is valid.
      */
@@ -86,8 +96,13 @@ public inherited sharing class FieldTransitionMetadataService {
             }
             List<Transition_Condition__mdt> conditions = conditionsByRuleId.get(rule.Id);
             if (conditions == null) { continue; }
+            Boolean appliesOnInsert = rule.Apply_On_Insert__c && String.isBlank(rule.From_Value__c);
             for (Transition_Condition__mdt condition : conditions) {
-                problems.addAll(findConditionProblems(ruleLabel + ', condition ' + condition.DeveloperName, objectType, condition, globalDescribe));
+                String conditionLabel = ruleLabel + ', condition ' + condition.DeveloperName;
+                if (appliesOnInsert && condition.Condition_Type__c == FieldTransitionConditionEvaluator.CONDITION_TYPE_CHILD_RECORD_EXISTS) {
+                    problems.add(conditionLabel + ': Child Record Exists can never be met when a record is created, so with Apply_On_Insert__c every insert at "' + rule.To_Value__c + '" is blocked.');
+                }
+                problems.addAll(findConditionProblems(conditionLabel, objectType, condition, globalDescribe));
             }
         }
         return problems;
@@ -137,8 +152,18 @@ public inherited sharing class FieldTransitionMetadataService {
                 ? label + ': Parent_Filter_Criteria__c is required for this condition type.'
                 : FieldTransitionConditionEvaluator.findParentCriteriaProblem(parentType, condition.Parent_Filter_Criteria__c);
             if (parentProblem != null) { problems.add(parentProblem.startsWith(label) ? parentProblem : label + ': ' + parentProblem); }
+        } else if (String.isNotBlank(condition.Parent_Filter_Criteria__c)) {
+            problems.add(label + ': Parent_Filter_Criteria__c is ignored by ' + conditionType + '.');
         }
-        if (!isChildType) { return problems; }
+        if (String.isNotBlank(condition.Child_Required_Criteria__c) && conditionType != FieldTransitionConditionEvaluator.CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY) {
+            problems.add(label + ': Child_Required_Criteria__c is ignored by ' + conditionType + '.');
+        }
+        if (!isChildType) {
+            if (String.isNotBlank(condition.Child_Object_API_Name__c) || String.isNotBlank(condition.Child_Relationship_Field__c) || String.isNotBlank(condition.Child_Filter_Criteria__c)) {
+                problems.add(label + ': the child object fields are ignored by ' + conditionType + '.');
+            }
+            return problems;
+        }
 
         Schema.SObjectType childType = String.isBlank(condition.Child_Object_API_Name__c) ? null : globalDescribe.get(condition.Child_Object_API_Name__c.toLowerCase());
         if (childType == null) {
@@ -179,13 +204,16 @@ public inherited sharing class FieldTransitionMetadataService {
             }
             return active;
         }
-        return [
-            SELECT Id, DeveloperName, MasterLabel, Field_API_Name__c, From_Value__c, Is_Active__c, Object_API_Name__c,
-                Order__c, To_Value__c, Apply_On_Insert__c
-            FROM Field_Transition_Rule__mdt
-            WHERE Is_Active__c = true
-            ORDER BY Order__c ASC NULLS LAST, DeveloperName ASC
-        ];
+        if (cachedRules == null) {
+            cachedRules = [
+                SELECT Id, DeveloperName, MasterLabel, Field_API_Name__c, From_Value__c, Is_Active__c, Object_API_Name__c,
+                    Order__c, To_Value__c, Apply_On_Insert__c
+                FROM Field_Transition_Rule__mdt
+                WHERE Is_Active__c = true
+                ORDER BY Order__c ASC NULLS LAST, DeveloperName ASC
+            ];
+        }
+        return cachedRules;
     }
 
     /**
@@ -200,13 +228,20 @@ public inherited sharing class FieldTransitionMetadataService {
             }
             return active;
         }
-        return [
-            SELECT Id, DeveloperName, MasterLabel, Message__c, Child_Filter_Criteria__c, Child_Object_API_Name__c,
-                Child_Relationship_Field__c, Child_Required_Criteria__c, Condition_Type__c, Field_Transition_Rule__c,
-                Parent_Filter_Criteria__c, Is_Active__c
-            FROM Transition_Condition__mdt
-            WHERE Is_Active__c = true AND Field_Transition_Rule__c IN :ruleIds
-            ORDER BY MasterLabel ASC
-        ];
+        if (cachedConditions == null) {
+            cachedConditions = [
+                SELECT Id, DeveloperName, MasterLabel, Message__c, Child_Filter_Criteria__c, Child_Object_API_Name__c,
+                    Child_Relationship_Field__c, Child_Required_Criteria__c, Condition_Type__c, Field_Transition_Rule__c,
+                    Parent_Filter_Criteria__c, Is_Active__c
+                FROM Transition_Condition__mdt
+                WHERE Is_Active__c = true
+                ORDER BY MasterLabel ASC
+            ];
+        }
+        List<Transition_Condition__mdt> matching = new List<Transition_Condition__mdt>();
+        for (Transition_Condition__mdt condition : cachedConditions) {
+            if (ruleIds.contains(condition.Field_Transition_Rule__c)) { matching.add(condition); }
+        }
+        return matching;
     }
 }

@@ -254,6 +254,19 @@ private class FieldTransitionFrameworkTest {
     }
 
     @IsTest
+    static void datesAndDatetimesInLists() {
+        Opportunity opp = new Opportunity(CloseDate = Date.newInstance(2026, 1, 1));
+        Event ev = new Event(StartDateTime = Datetime.newInstanceGmt(2026, 1, 1, 9, 0, 0), DurationInMinutes = 30);
+
+        Assert.isTrue(matches(opp, 'CloseDate IN (2026-02-01, 2026-01-01)'), 'date IN');
+        Assert.isTrue(matches(opp, 'CloseDate IN (\'2026-01-01\')'), 'date IN with a quoted value');
+        Assert.isFalse(matches(opp, 'CloseDate IN (2026-02-01)'), 'date IN without the value');
+        Assert.isTrue(matches(opp, 'CloseDate NOT IN (2026-02-01)'), 'date NOT IN');
+        Assert.isTrue(matches(ev, 'StartDateTime IN (2026-01-01T09:00:00Z)'), 'datetime IN with an exact UTC instant');
+        Assert.isNotNull(errorOf(opp, 'CloseDate IN (TODAY)'), 'date literals are not supported in a list');
+    }
+
+    @IsTest
     static void invalidCriteriaAreReportedClearly() {
         Opportunity opp = new Opportunity(Name = 'X', Amount = 1, IsPrivate = true, Type = 'New Customer', CloseDate = Date.today());
 
@@ -320,7 +333,7 @@ private class FieldTransitionFrameworkTest {
         Assert.isTrue(FieldTransitionConditionEvaluator.evaluate(ifExists, opps[0], context), 'has a Decision Maker and an Amount');
         Assert.isFalse(FieldTransitionConditionEvaluator.evaluate(ifExists, opps[1], context), 'has a Decision Maker but no Amount');
         Assert.isTrue(FieldTransitionConditionEvaluator.evaluate(ifExists, opps[2], context), 'no Decision Maker: the condition does not apply');
-        Assert.isTrue(FieldTransitionConditionEvaluator.evaluate(unknownType, opps[0], context), 'an unknown condition type is ignored');
+        Assert.isFalse(FieldTransitionConditionEvaluator.evaluate(unknownType, opps[0], context), 'an unknown condition type is not met, like any condition that cannot be evaluated');
         Assert.isTrue(queriesUsed <= 4, 'one query per child condition for all five records, whatever their number: ' + queriesUsed);
     }
 
@@ -399,6 +412,27 @@ private class FieldTransitionFrameworkTest {
         Assert.isFalse(save('Prospecting', 'Value Proposition').hasErrors(), 'a rule without conditions never blocks');
         FieldTransitionValidator.validateTransitions(new List<SObject>(), null);
         FieldTransitionValidator.validateTransitions(new Account(Name = 'No rules'), null);
+    }
+
+    @IsTest
+    static void numberFieldsCompareAsNumbers() {
+        Field_Transition_Rule__mdt toHundred = rule('Opportunity', 'Amount', '50', '100');
+        useConfiguration(new List<Field_Transition_Rule__mdt>{ toHundred }, new List<Transition_Condition__mdt>{
+            parentCriteria(toHundred, 'NextStep != null', 'A next step')
+        });
+        Id oppId = fakeId(Opportunity.SObjectType);
+
+        Opportunity scaled = new Opportunity(Id = oppId, Amount = 100.00);
+        FieldTransitionValidator.validateTransitions(scaled, new Opportunity(Id = oppId, Amount = 50.00));
+        Assert.isTrue(scaled.hasErrors(), 'a stored 100.00 matches a To_Value__c of 100, and 50.00 a From_Value__c of 50');
+
+        Opportunity other = new Opportunity(Id = oppId, Amount = 100.5);
+        FieldTransitionValidator.validateTransitions(other, new Opportunity(Id = oppId, Amount = 50));
+        Assert.isFalse(other.hasErrors(), 'a different number is not the transition');
+
+        Assert.isTrue(FieldTransitionValidator.valueMatches(null, Schema.DisplayType.CURRENCY, ''), 'blank matches blank');
+        Assert.isFalse(FieldTransitionValidator.valueMatches(1, Schema.DisplayType.CURRENCY, 'abc'), 'a configured value that is not a number never matches a number field');
+        Assert.isTrue(FieldTransitionValidator.valueMatches('Closed Won', Schema.DisplayType.PICKLIST, 'closed won'), 'text ignores case, as before');
     }
 
     private static Opportunity save(String fromStage, String toStage) {
@@ -487,6 +521,22 @@ private class FieldTransitionFrameworkTest {
     }
 
     @IsTest
+    static void checklistLeavesOutFieldsTheUserCannotRead() {
+        Field_Transition_Rule__mdt toNeeds = rule('Opportunity', 'StageName', 'Prospecting', 'Needs Analysis');
+        Field_Transition_Rule__mdt toHundred = rule('Opportunity', 'Amount', null, '100');
+        useConfiguration(new List<Field_Transition_Rule__mdt>{ toNeeds, toHundred }, new List<Transition_Condition__mdt>{
+            parentCriteria(toNeeds, 'Amount > 0', 'An amount')
+        });
+        Opportunity opp = new Opportunity(Name = 'FLS Opp', StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Amount = 100.00);
+        insert opp;
+
+        FieldTransitionRequirementService.unreadableFieldsOverride = new Set<String>{ 'StageName' };
+        List<FieldTransitionRequirementService.FieldRequirementGroup> groups = FieldTransitionRequirementService.getPendingRequirements(opp.Id);
+
+        Assert.isTrue(groups.isEmpty(), 'no group for the unreadable StageName, and none for Amount, which is already 100: ' + JSON.serialize(groups));
+    }
+
+    @IsTest
     static void controllerReportsErrorsReadably() {
         useConfiguration(new List<Field_Transition_Rule__mdt>{ rule('Opportunity', 'StageName', null, 'Closed Won') }, new List<Transition_Condition__mdt>());
         try {
@@ -547,6 +597,45 @@ private class FieldTransitionFrameworkTest {
         for (String expected : new List<String>{ 'No_Such_Object__c', 'does not exist on Opportunity', 'Also Not A Stage', 'Not A Stage', 'unknown Condition_Type__c', 'is required for this condition type', 'abc', 'No_Such_Child__c', 'does not point to Opportunity', 'Child_Required_Criteria__c is required', 'not valid SOQL' }) {
             Assert.isTrue(all.contains(expected), 'reports: ' + expected + '\n' + all);
         }
+    }
+
+    @IsTest
+    static void validateConfigurationFlagsConditionsThatCanNeverWorkOrAreIgnored() {
+        Field_Transition_Rule__mdt onInsert = rule('Opportunity', 'StageName', null, 'Closed Won');
+        onInsert.Apply_On_Insert__c = true;
+        Transition_Condition__mdt allSatisfy = childCondition(onInsert, FieldTransitionConditionEvaluator.CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY, 'OpportunityContactRole', 'OpportunityId', null, 'IsPrimary = true', null);
+        allSatisfy.Parent_Filter_Criteria__c = 'Amount > 0';
+        Transition_Condition__mdt parentWithChild = parentCriteria(onInsert, 'Amount > 0', null);
+        parentWithChild.Child_Object_API_Name__c = 'OpportunityContactRole';
+        useConfiguration(
+            new List<Field_Transition_Rule__mdt>{ onInsert },
+            new List<Transition_Condition__mdt>{
+                childCondition(onInsert, FieldTransitionConditionEvaluator.CONDITION_TYPE_CHILD_RECORD_EXISTS, 'OpportunityContactRole', 'OpportunityId', null, 'IsPrimary = true', null),
+                allSatisfy,
+                parentWithChild
+            });
+
+        List<String> problems = FieldTransitionMetadataService.validateConfiguration();
+        String all = String.join(problems, '\n');
+
+        Assert.areEqual(4, problems.size(), 'only the conditions that can never work or have ignored fields:\n' + all);
+        for (String expected : new List<String>{ 'can never be met when a record is created', 'Child_Required_Criteria__c is ignored by Child Record Exists', 'Parent_Filter_Criteria__c is ignored by All Matching Children Satisfy', 'child object fields are ignored by Parent Field Criteria' }) {
+            Assert.isTrue(all.contains(expected), 'reports: ' + expected + '\n' + all);
+        }
+    }
+
+    @IsTest
+    static void metadataIsReadOncePerTransaction() {
+        FieldTransitionMetadataService.getActiveRulesForObject('Opportunity');
+        FieldTransitionMetadataService.getActiveConditionsByRuleId(new Set<Id>());
+        Integer queriesBefore = Limits.getQueries();
+
+        for (Integer i = 0; i < 5; i++) {
+            FieldTransitionMetadataService.getActiveRulesForObject('Opportunity');
+            FieldTransitionMetadataService.getActiveConditionsByRuleId(new Set<Id>());
+        }
+
+        Assert.areEqual(queriesBefore, Limits.getQueries(), 'rules and conditions are read once, however many trigger chunks run');
     }
 
     @IsTest

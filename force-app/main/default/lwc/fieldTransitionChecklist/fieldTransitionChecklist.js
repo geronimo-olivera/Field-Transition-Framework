@@ -1,6 +1,7 @@
 import { LightningElement, api, wire } from 'lwc';
 import { refreshApex } from '@salesforce/apex';
 import { getRecord } from 'lightning/uiRecordApi';
+import { registerRefreshHandler, unregisterRefreshHandler } from 'lightning/refresh';
 import getPendingRequirements from '@salesforce/apex/FieldTransitionRequirementController.getPendingRequirements';
 import checklistTitle from '@salesforce/label/c.Field_Transition_Checklist_Title';
 import emptyStateMessage from '@salesforce/label/c.Field_Transition_Checklist_Empty_State';
@@ -19,6 +20,26 @@ export default class FieldTransitionChecklist extends LightningElement {
     isLoading = true;
     wiredResult;
     lastModified;
+    refreshHandlerId;
+
+    // Saving a related record (a child the conditions look at) doesn't change this record, so the record watch
+    // below can't catch it. Also reload when the page asks its components to refresh (for example after a
+    // standard action saves a related record) and when the user comes back to the browser tab.
+    connectedCallback() {
+        // The page expects a promise that resolves to true once the refresh is done.
+        this.refreshHandlerId = registerRefreshHandler(this, () => this.handleRefresh().then(() => true));
+        this.visibilityListener = () => {
+            if (document.visibilityState === 'visible' && this.wiredResult) {
+                this.handleRefresh();
+            }
+        };
+        document.addEventListener('visibilitychange', this.visibilityListener);
+    }
+
+    disconnectedCallback() {
+        unregisterRefreshHandler(this.refreshHandlerId);
+        document.removeEventListener('visibilitychange', this.visibilityListener);
+    }
 
     get recordFields() {
         return this.objectApiName ? [this.objectApiName + '.LastModifiedDate'] : [];
@@ -60,6 +81,9 @@ export default class FieldTransitionChecklist extends LightningElement {
     }
 
     handleRefresh() {
+        if (!this.wiredResult) {
+            return Promise.resolve();
+        }
         this.isLoading = true;
         return refreshApex(this.wiredResult).finally(() => {
             this.isLoading = false;
@@ -70,19 +94,21 @@ export default class FieldTransitionChecklist extends LightningElement {
         return {
             ...group,
             key: group.fieldApiName,
-            transitions: group.transitions.map((transition) => this.decorateTransition(transition))
+            transitions: group.transitions.map((transition, index) => this.decorateTransition(transition, index))
         };
     }
 
-    decorateTransition(transition) {
+    // Two rules can configure the same from/to pair, so the position keeps each key unique.
+    decorateTransition(transition, index) {
+        const key = index + ':' + transition.fromValue + '->' + transition.toValue;
         return {
             ...transition,
-            key: transition.fromValue + '->' + transition.toValue,
+            key,
             statusIcon: transition.allSatisfied ? 'utility:success' : 'utility:warning',
             statusVariant: transition.allSatisfied ? 'success' : 'warning',
-            conditions: transition.conditions.map((condition, index) => ({
+            conditions: transition.conditions.map((condition, conditionIndex) => ({
                 ...condition,
-                key: transition.fromValue + '->' + transition.toValue + '-' + index,
+                key: key + '-' + conditionIndex,
                 statusIcon: condition.satisfied ? 'utility:success' : 'utility:close',
                 statusVariant: condition.satisfied ? 'success' : 'error'
             }))
