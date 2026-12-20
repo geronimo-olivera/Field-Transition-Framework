@@ -45,6 +45,8 @@ trigger OpportunityTrigger on Opportunity (before update) {
 
 Add `before insert` if any rule uses `Apply_On_Insert__c`. See [Wiring it into your org](docs/USAGE.md#wiring-it-into-your-org).
 
+To deploy your trigger to production, Salesforce also needs an Apex test of yours that runs it. The framework's own tests don't cover your trigger.
+
 ### 3. Create a rule and its conditions
 
 In Setup → Custom Metadata Types → **Field Transition Rule** → Manage Records, create the rule: which object and field, and which change it governs. Then, under **Transition Condition**, add what must be true for that change. Make sure both are active. See [Creating a rule](docs/USAGE.md#creating-a-rule) and [Creating conditions](docs/USAGE.md#creating-conditions).
