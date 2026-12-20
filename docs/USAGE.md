@@ -43,7 +43,7 @@ This repo ships the two custom metadata *types* — no rule or condition records
 
   ```xml
   <?xml version="1.0" encoding="UTF-8"?>
-  <CustomMetadata xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://soap.sforce.com/2006/04/metadata">
+  <CustomMetadata xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://soap.sforce.com/2006/04/metadata">
       <label>Prospecting to Qualification</label>
       <protected>false</protected>
       <values><field>Object_API_Name__c</field><value xsi:type="xsd:string">Opportunity</value></values>
@@ -255,7 +255,9 @@ These rules were verified by comparing the evaluator with real SOQL queries on t
 
 It groups its output by governed field, shows every reachable next value from the record's current state, and marks each condition as met or not yet met. It's read-only — it never blocks a save, it only reports.
 
-Users need the **Field Transition Checklist** permission set to use it. It grants access to the Apex controller and read access to the two rule metadata types; without it, the component shows an access error. Blocking saves needs no permission at all.
+Users need the **Field Transition Checklist** permission set to use it. It grants access to the Apex controller and the **Field Transition Checklist** custom permission. Without the permission set, the component shows an access error, so set its visibility in Lightning App Builder: select the component, then **Set Component Visibility** → **Add Filter** → **Advanced** → **Permissions** → **Custom Permission** → `Field_Transition_Checklist`. Users without the permission set then don't see the component at all. Blocking saves needs no permission at all.
+
+The permission set doesn't grant access to the two rule metadata types, and users don't need it: the checklist reads the rules in system mode and shows only the transitions that apply to the record, with each condition's `Message__c`, never its criteria. Don't give users read access to the metadata types unless they should be able to read every rule and its criteria through the API.
 
 The checklist reloads by itself when the record is saved, when the page refreshes its components (for example after a standard action saves a related record), and when the user comes back to the browser tab. The Refresh button covers anything else, such as a related record changed by someone else.
 

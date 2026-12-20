@@ -566,6 +566,22 @@ private class FieldTransitionFrameworkTest {
         }
     }
 
+    @IsTest
+    static void permissionSetShowsTheChecklistWithoutExposingTheRules() {
+        User standardUser = createStandardUser();
+        PermissionSet checklistAccess = [SELECT Id FROM PermissionSet WHERE Name = 'Field_Transition_Checklist'];
+        insert new PermissionSetAssignment(AssigneeId = standardUser.Id, PermissionSetId = checklistAccess.Id);
+
+        System.runAs(standardUser) {
+            Assert.isTrue(FeatureManagement.checkPermission('Field_Transition_Checklist'), 'the permission set grants the custom permission used to show the component');
+            Assert.isFalse(Field_Transition_Rule__mdt.SObjectType.getDescribe().isAccessible(), 'but not read access to the rules');
+            Assert.isFalse(Transition_Condition__mdt.SObjectType.getDescribe().isAccessible(), 'or to the conditions');
+            Opportunity opp = new Opportunity(Name = 'Permission Set Opp', StageName = 'Prospecting', CloseDate = Date.today().addDays(30));
+            insert opp;
+            Assert.isNotNull(FieldTransitionRequirementController.getPendingRequirements(opp.Id), 'the checklist reads this org\'s real rules without that access');
+        }
+    }
+
     // ---------- configuration check
 
     @IsTest

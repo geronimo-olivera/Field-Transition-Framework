@@ -28,7 +28,7 @@ See [`docs/USAGE.md`](docs/USAGE.md) for how to configure a rule, every supporte
 - [`force-app/main/default/classes/FieldTransitionRequirementController.cls`](force-app/main/default/classes/FieldTransitionRequirementController.cls) — thin `@AuraEnabled` entry point the LWC calls.
 - [`force-app/main/default/classes/FieldTransitionFrameworkTest.cls`](force-app/main/default/classes/FieldTransitionFrameworkTest.cls) — test coverage. Doesn't cover everything — see [Tests](#tests) below.
 - [`force-app/main/default/lwc/fieldTransitionChecklist/`](force-app/main/default/lwc/fieldTransitionChecklist) — drop this on a record page to show pending requirements. Has Jest tests in `__tests__`.
-- [`force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml`](force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml) — assign it to users who should see the checklist.
+- [`force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml`](force-app/main/default/permissionsets/Field_Transition_Checklist.permissionset-meta.xml) — assign it to users who should see the checklist. It includes a custom permission to use as the component's visibility filter.
 - [`force-app/main/default/objects/Field_Transition_Rule__mdt/`](force-app/main/default/objects/Field_Transition_Rule__mdt) and [`Transition_Condition__mdt/`](force-app/main/default/objects/Transition_Condition__mdt) — the two custom metadata types. This repo ships the types, fields, and layouts only — no records. Your rules and conditions are your org's own configuration; see [`docs/USAGE.md`](docs/USAGE.md) for how to create them.
 
 ## Custom metadata: `Field_Transition_Rule__mdt`

@@ -5,9 +5,9 @@
  *                  would otherwise only show up as a blocked save.
  *
  *                  Reads with SOQL rather than getAll(), because getAll() truncates the long text criteria
- *                  fields to 255 characters. In a trigger that query works for every user. Called from the checklist,
- *                  it needs read access to both metadata types, which the Field_Transition_Checklist permission set
- *                  grants. Tests supply their own records through the @TestVisible overrides, so they never depend on
+ *                  fields to 255 characters. The queries run in system mode, so they work for every user, in a
+ *                  trigger and in the checklist, without access to the metadata types: users never need to read the
+ *                  rules themselves. Tests supply their own records through the @TestVisible overrides, so they never depend on
  *                  an org's configuration.
  **/
 public inherited sharing class FieldTransitionMetadataService {

@@ -32,6 +32,10 @@
 	<version>66.0</version>
 	<types>
 		<members>Field_Transition_Checklist</members>
+		<name>CustomPermission</name>
+	</types>
+	<types>
+		<members>Field_Transition_Checklist</members>
 		<name>PermissionSet</name>
 	</types>
 </Package>
