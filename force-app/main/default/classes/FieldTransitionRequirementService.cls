@@ -104,7 +104,7 @@ public inherited sharing class FieldTransitionRequirementService {
      * @return a TransitionRequirement listing each condition's pass/fail state.
      */
     private static TransitionRequirement buildTransitionRequirement(Field_Transition_Rule__mdt rule, List<Transition_Condition__mdt> conditions, SObject record) {
-        String fromValue = String.isNotBlank(rule.From_Value__c) ? rule.From_Value__c : 'Any';
+        String fromValue = String.isNotBlank(rule.From_Value__c) ? rule.From_Value__c : System.Label.Field_Transition_Any_Value;
         TransitionRequirement transition = new TransitionRequirement(fromValue, rule.To_Value__c);
         if (conditions == null) { return transition; }
         for (Transition_Condition__mdt condition : conditions) {
@@ -115,7 +115,9 @@ public inherited sharing class FieldTransitionRequirementService {
                 System.debug(LoggingLevel.ERROR, 'Failed to evaluate Transition_Condition__mdt "' + condition.DeveloperName + '": ' + ex.getMessage());
                 satisfied = false;
             }
-            transition.conditions.add(new ConditionRequirement(FieldTransitionValidator.conditionMessage(condition), condition.Condition_Type__c, satisfied));
+            // A met condition that has nothing to check yet is shown as not applying, so it doesn't look done.
+            Boolean applicable = !satisfied || FieldTransitionConditionEvaluator.isApplicable(condition, record);
+            transition.conditions.add(new ConditionRequirement(FieldTransitionValidator.conditionMessage(condition), condition.Condition_Type__c, satisfied, applicable));
             if (!satisfied) { transition.allSatisfied = false; }
         }
         return transition;
@@ -204,17 +206,20 @@ public inherited sharing class FieldTransitionRequirementService {
 
     /**
      * One condition's evaluated pass/fail state, shown in the checklist as label (its Message__c, or
-     * its record name if Message__c is blank).
+     * its record name if Message__c is blank). applicable is false for a condition that passes only because
+     * the record has no matching related record yet (see FieldTransitionConditionEvaluator.isApplicable).
      */
     public class ConditionRequirement {
         @AuraEnabled public String label;
         @AuraEnabled public String conditionType;
         @AuraEnabled public Boolean satisfied;
+        @AuraEnabled public Boolean applicable;
 
-        ConditionRequirement(String label, String conditionType, Boolean satisfied) {
+        ConditionRequirement(String label, String conditionType, Boolean satisfied, Boolean applicable) {
             this.label = label;
             this.conditionType = conditionType;
             this.satisfied = satisfied;
+            this.applicable = applicable;
         }
     }
 }

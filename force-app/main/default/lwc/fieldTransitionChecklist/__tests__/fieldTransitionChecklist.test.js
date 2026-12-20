@@ -20,6 +20,8 @@ jest.mock(
     { virtual: true }
 );
 
+jest.mock('@salesforce/label/c.Field_Transition_Checklist_Progress', () => ({ default: '{0} of {1} met' }), { virtual: true });
+
 const GROUPS = [
     {
         fieldApiName: 'StageName',
@@ -113,7 +115,7 @@ describe('c-field-transition-checklist', () => {
         getPendingRequirements.error({ details: 'no message' });
         await flush();
         const error = element.shadowRoot.querySelector('.slds-text-color_error');
-        expect(error.textContent).toContain('unexpected error');
+        expect(error.textContent).toBe('c.Field_Transition_Checklist_Error');
     });
 
     it('refreshes when the Refresh button is clicked', async () => {
@@ -166,5 +168,58 @@ describe('c-field-transition-checklist', () => {
         getRecord.emit({ lastModifiedDate: '2026-11-09T10:05:00.000Z' });
         await flush();
         expect(refreshApex).toHaveBeenCalledTimes(1);
+    });
+
+    it('says how many conditions are met and labels every status icon', async () => {
+        const element = createComponent();
+        getPendingRequirements.emit(GROUPS);
+        await flush();
+
+        const summaries = Array.from(element.shadowRoot.querySelectorAll('.slds-box .slds-text-body_small')).map((p) => p.textContent);
+        expect(summaries).toEqual(['1 of 2 met', '1 of 1 met']);
+        const icons = Array.from(element.shadowRoot.querySelectorAll('lightning-icon'));
+        expect(icons.every((icon) => icon.alternativeText)).toBe(true);
+        expect(icons[0].alternativeText).toBe('c.Field_Transition_Checklist_Pending');
+        expect(icons[1].alternativeText).toBe('c.Field_Transition_Checklist_Not_Met');
+    });
+
+    it('says when a transition has no requirements', async () => {
+        const element = createComponent();
+        getPendingRequirements.emit([
+            { ...GROUPS[0], transitions: [{ fromValue: 'A', toValue: 'B', allSatisfied: true, conditions: [] }] }
+        ]);
+        await flush();
+
+        const summary = element.shadowRoot.querySelector('.slds-box .slds-text-body_small');
+        expect(summary.textContent).toBe('c.Field_Transition_Checklist_No_Requirements');
+    });
+
+    it('shows a condition with nothing to check yet as not applying and leaves it out of the count', async () => {
+        const element = createComponent();
+        getPendingRequirements.emit([
+            {
+                ...GROUPS[0],
+                transitions: [
+                    {
+                        fromValue: 'A',
+                        toValue: 'B',
+                        allSatisfied: true,
+                        conditions: [
+                            { label: 'An amount', conditionType: 'Parent Field Criteria', satisfied: true, applicable: true },
+                            { label: 'A tracking number', conditionType: 'Parent Criteria If Child Exists', satisfied: true, applicable: false }
+                        ]
+                    }
+                ]
+            }
+        ]);
+        await flush();
+
+        const items = element.shadowRoot.querySelectorAll('li');
+        const icon = items[1].querySelector('lightning-icon');
+        expect(icon.iconName).toBe('utility:dash');
+        expect(icon.alternativeText).toBe('c.Field_Transition_Checklist_Not_Applicable');
+        expect(items[1].querySelector('span').className).toContain('slds-text-color_weak');
+        const summary = element.shadowRoot.querySelector('.slds-box .slds-text-body_small');
+        expect(summary.textContent).toBe('1 of 1 met');
     });
 });

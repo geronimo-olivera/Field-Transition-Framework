@@ -105,6 +105,26 @@ public without sharing class FieldTransitionConditionEvaluator {
     }
 
     /**
+     * Says whether a condition applies to the record yet. "Parent Criteria If Child Exists" and "All Matching
+     * Children Satisfy" only check something once the record has a child matching Child_Filter_Criteria__c;
+     * without one they pass because there's nothing to check. The checklist uses this to show such a condition
+     * as not applying yet, rather than as met. Every other type always applies. Costs one query for those two types.
+     * @param condition The condition.
+     * @param record The record, with its Id.
+     * @return false only for those two types when no matching child exists. A query that fails counts as applying.
+     */
+    public static Boolean isApplicable(Transition_Condition__mdt condition, SObject record) {
+        if (condition.Condition_Type__c != CONDITION_TYPE_PARENT_CRITERIA_IF_CHILD_EXISTS && condition.Condition_Type__c != CONDITION_TYPE_ALL_MATCHING_CHILDREN_SATISFY) { return true; }
+        if (record.Id == null) { return false; }
+        try {
+            return queryChildMatches(condition, new Set<Id>{ record.Id }).contains(record.Id);
+        } catch (Exception ex) {
+            System.debug(LoggingLevel.ERROR, 'Could not check whether Transition_Condition__mdt "' + condition.DeveloperName + '" applies: ' + ex.getMessage());
+            return true;
+        }
+    }
+
+    /**
      * Extracts the parent field API name referenced by a Parent_Filter_Criteria__c string, so callers
      * that need to query the parent record (rather than read it from trigger context) know which field
      * to include in their SELECT.

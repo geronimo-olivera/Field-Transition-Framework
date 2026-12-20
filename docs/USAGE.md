@@ -259,6 +259,8 @@ Users need the **Field Transition Checklist** permission set to use it. It grant
 
 The permission set doesn't grant access to the two rule metadata types, and users don't need it: the checklist reads the rules in system mode and shows only the transitions that apply to the record, with each condition's `Message__c`, never its criteria. Don't give users read access to the metadata types unless they should be able to read every rule and its criteria through the API.
 
+Each transition shows how many of its conditions are met ("3 of 5 met"), and a transition with no active conditions says it's always allowed. A "Parent Criteria If Child Exists" or "All Matching Children Satisfy" condition passes while the record has no matching related record, because there's nothing to check yet; the checklist shows it with a dash, as not applying yet, and leaves it out of the count, so it doesn't look done. Every text in the component is a custom label (`Field_Transition_Checklist_*` and `Field_Transition_Any_Value`), so it can be translated in Setup → Translation Workbench, and every status icon has text for screen readers.
+
 The checklist reloads by itself when the record is saved, when the page refreshes its components (for example after a standard action saves a related record), and when the user comes back to the browser tab. The Refresh button covers anything else, such as a related record changed by someone else.
 
 The checklist and the save always agree. Conditions are evaluated without sharing, so a requirement met by a child record the user can't see counts as met in both places. Only pass/fail and the configured messages are shown, never the child records themselves.

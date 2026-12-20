@@ -63,9 +63,9 @@ One or more per rule. **Every** active condition on a rule must be satisfied for
 
 ## Tests
 
-**Apex:** `FieldTransitionFrameworkTest` has 23 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 93% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have; its matching is tested directly). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
+**Apex:** `FieldTransitionFrameworkTest` has 25 tests and doesn't depend on your org's configuration: each test builds its rules and conditions in memory and passes them in through `FieldTransitionMetadataService`'s test overrides. They cover every operator and field type with SOQL's semantics, every date literal, all four condition types with real child records, 200 records in one validation, the insert rule, the error message, the checklist, a standard user, and every mistake `validateConfiguration()` reports. Coverage is 100% on the validator, the checklist service, the controller and the metadata service, and 93% on the evaluator (the multi-select branch needs a multi-select field, which standard objects don't have; its matching is tested directly). One test, `activeConfigurationInThisOrgIsValid`, checks **your** real rules on every deploy.
 
-**LWC:** 7 Jest tests, 100% of the component's lines. Run them with `npm install` and `npm test`.
+**LWC:** 13 Jest tests, 100% of the component's lines. Run them with `npm install` and `npm test`.
 
 ### Tested end to end
 

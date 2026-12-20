@@ -537,6 +537,33 @@ private class FieldTransitionFrameworkTest {
     }
 
     @IsTest
+    static void checklistShowsConditionsWithNothingToCheckAsNotApplying() {
+        Field_Transition_Rule__mdt toNeeds = rule('Opportunity', 'StageName', 'Prospecting', 'Needs Analysis');
+        Transition_Condition__mdt ifExists = childCondition(toNeeds, FieldTransitionConditionEvaluator.CONDITION_TYPE_PARENT_CRITERIA_IF_CHILD_EXISTS, 'OpportunityContactRole', 'OpportunityId', 'Role = \'Decision Maker\'', null, 'A next step');
+        ifExists.Parent_Filter_Criteria__c = 'NextStep != null';
+        useConfiguration(new List<Field_Transition_Rule__mdt>{ toNeeds }, new List<Transition_Condition__mdt>{
+            parentCriteria(toNeeds, 'Amount > 0', 'An amount'),
+            ifExists
+        });
+        Opportunity opp = new Opportunity(Name = 'Applicable Opp', StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Amount = 10);
+        insert opp;
+
+        List<FieldTransitionRequirementService.ConditionRequirement> before = FieldTransitionRequirementService.getPendingRequirements(opp.Id)[0].transitions[0].conditions;
+        Assert.isTrue(before[0].applicable, 'a field condition always applies');
+        Assert.isTrue(before[1].satisfied, 'no Decision Maker, so nothing blocks');
+        Assert.isFalse(before[1].applicable, 'and nothing is checked yet');
+
+        Contact decisionMaker = new Contact(LastName = 'Applicable');
+        insert decisionMaker;
+        insert new OpportunityContactRole(OpportunityId = opp.Id, ContactId = decisionMaker.Id, Role = 'Decision Maker');
+        List<FieldTransitionRequirementService.ConditionRequirement> afterChild = FieldTransitionRequirementService.getPendingRequirements(opp.Id)[0].transitions[0].conditions;
+        Assert.isFalse(afterChild[1].satisfied, 'with a Decision Maker the next step is needed');
+        Assert.isTrue(afterChild[1].applicable, 'a failed condition always applies');
+
+        Assert.isFalse(FieldTransitionConditionEvaluator.isApplicable(ifExists, new Opportunity()), 'a record without an Id has no children');
+    }
+
+    @IsTest
     static void controllerReportsErrorsReadably() {
         useConfiguration(new List<Field_Transition_Rule__mdt>{ rule('Opportunity', 'StageName', null, 'Closed Won') }, new List<Transition_Condition__mdt>());
         try {

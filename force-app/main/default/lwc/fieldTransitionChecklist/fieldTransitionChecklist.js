@@ -5,6 +5,16 @@ import { registerRefreshHandler, unregisterRefreshHandler } from 'lightning/refr
 import getPendingRequirements from '@salesforce/apex/FieldTransitionRequirementController.getPendingRequirements';
 import checklistTitle from '@salesforce/label/c.Field_Transition_Checklist_Title';
 import emptyStateMessage from '@salesforce/label/c.Field_Transition_Checklist_Empty_State';
+import refresh from '@salesforce/label/c.Field_Transition_Checklist_Refresh';
+import loading from '@salesforce/label/c.Field_Transition_Checklist_Loading';
+import genericError from '@salesforce/label/c.Field_Transition_Checklist_Error';
+import met from '@salesforce/label/c.Field_Transition_Checklist_Met';
+import notMet from '@salesforce/label/c.Field_Transition_Checklist_Not_Met';
+import notApplicable from '@salesforce/label/c.Field_Transition_Checklist_Not_Applicable';
+import ready from '@salesforce/label/c.Field_Transition_Checklist_Ready';
+import pending from '@salesforce/label/c.Field_Transition_Checklist_Pending';
+import noRequirements from '@salesforce/label/c.Field_Transition_Checklist_No_Requirements';
+import progress from '@salesforce/label/c.Field_Transition_Checklist_Progress';
 
 export default class FieldTransitionChecklist extends LightningElement {
     @api recordId;
@@ -12,7 +22,17 @@ export default class FieldTransitionChecklist extends LightningElement {
 
     label = {
         checklistTitle,
-        emptyStateMessage
+        emptyStateMessage,
+        refresh,
+        loading,
+        genericError,
+        met,
+        notMet,
+        notApplicable,
+        ready,
+        pending,
+        noRequirements,
+        progress
     };
 
     groups = [];
@@ -101,24 +121,57 @@ export default class FieldTransitionChecklist extends LightningElement {
     // Two rules can configure the same from/to pair, so the position keeps each key unique.
     decorateTransition(transition, index) {
         const key = index + ':' + transition.fromValue + '->' + transition.toValue;
+        const conditions = transition.conditions.map((condition, conditionIndex) => this.decorateCondition(condition, key + '-' + conditionIndex));
+        // A condition that doesn't apply yet has nothing to check, so it doesn't count towards the progress.
+        const counted = conditions.filter((condition) => !condition.isNotApplicable);
+        const metCount = counted.filter((condition) => condition.satisfied).length;
+        let summary;
+        if (conditions.length === 0) {
+            summary = this.label.noRequirements;
+        } else if (counted.length > 0) {
+            summary = this.format(this.label.progress, metCount, counted.length);
+        }
         return {
             ...transition,
             key,
+            summary,
             statusIcon: transition.allSatisfied ? 'utility:success' : 'utility:warning',
             statusVariant: transition.allSatisfied ? 'success' : 'warning',
-            conditions: transition.conditions.map((condition, conditionIndex) => ({
-                ...condition,
-                key: key + '-' + conditionIndex,
-                statusIcon: condition.satisfied ? 'utility:success' : 'utility:close',
-                statusVariant: condition.satisfied ? 'success' : 'error'
-            }))
+            statusText: transition.allSatisfied ? this.label.ready : this.label.pending,
+            conditions
         };
+    }
+
+    decorateCondition(condition, key) {
+        // Older servers don't send applicable, so a missing value counts as applying.
+        const isNotApplicable = condition.satisfied && condition.applicable === false;
+        let statusIcon = condition.satisfied ? 'utility:success' : 'utility:close';
+        let statusVariant = condition.satisfied ? 'success' : 'error';
+        let statusText = condition.satisfied ? this.label.met : this.label.notMet;
+        if (isNotApplicable) {
+            statusIcon = 'utility:dash';
+            statusVariant = '';
+            statusText = this.label.notApplicable;
+        }
+        return {
+            ...condition,
+            key,
+            isNotApplicable,
+            statusIcon,
+            statusVariant,
+            statusText,
+            labelClass: isNotApplicable ? 'slds-text-color_weak' : ''
+        };
+    }
+
+    format(template, ...values) {
+        return values.reduce((text, value, position) => text.replace('{' + position + '}', value), template);
     }
 
     extractErrorMessage(error) {
         if (error && error.body && error.body.message) {
             return error.body.message;
         }
-        return 'An unexpected error occurred while loading the checklist.';
+        return this.label.genericError;
     }
 }
